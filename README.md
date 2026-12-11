@@ -23,7 +23,7 @@ Python, FastAPI, Pydantic, SQLAlchemy, PostgreSQL, JWT, bcrypt, pytest, HTML/CSS
 
 ## Run locally
 1. Create a PostgreSQL database (for example a free one on Neon) and a second one for tests.
-2. Copy `.env.example` to `.env` and fill in the three values.
+2. Create a `.env` file in the project folder with three settings: SECRET_KEY, DATABASE_URL and TEST_DATABASE_URL.
 3. Install and start:
 
         python -m venv venv
