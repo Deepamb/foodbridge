@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FoodBridge</title>
+<style>
+:root{--bg:#f3f7f4;--ink:#14231b;--muted:#586a60;--line:#d3ddd7;--green:#1d7a4b;--red:#b3392b;--card:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1612;--ink:#e6efe9;--muted:#98a99f;--line:#26352d;--green:#3fb77b;--red:#ee7b6c;--card:#16211b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,"Segoe UI",sans-serif}
+main{max-width:760px;margin:0 auto;padding:18px 16px 60px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0 14px;border-bottom:3px solid var(--green);flex-wrap:wrap}
+h1{margin:0;font-size:1.6rem}h2{font-size:1.2rem;margin:26px 0 6px}
+input,select,button{font:inherit;color:inherit}
+input,select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);margin:4px 0 12px}
+label{font-size:.9rem;color:var(--muted)}
+button{cursor:pointer;border:1px solid var(--line);background:var(--card);padding:9px 15px;border-radius:6px}
+button.p{background:var(--green);border-color:var(--green);color:#fff;font-weight:700}
+button.d{color:var(--red)}
+:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+nav{display:flex;gap:6px;margin:14px 0}
+nav button[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.row{padding:14px 0;border-bottom:1px solid var(--line)}
+.top{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.muted{color:var(--muted);font-size:.92rem}
+.tag{font-weight:700;font-size:.85rem;padding:2px 8px;border-radius:99px;border:1px solid var(--line)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+@media(max-width:560px){.grid{grid-template-columns:1fr}}
+.msg{padding:10px 12px;border-left:4px solid var(--red);background:var(--card);margin:12px 0}.ok{border-color:var(--green)}
+.hidden{display:none}.acts{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.stat{display:inline-block;margin:4px 20px 4px 0}.stat b{font-size:1.6rem;display:block}
+</style>
+</head>
+<body>
+<main>
+<header><h1>FoodBridge</h1><div id="who" class="muted"></div></header>
+<div id="msg" role="status"></div>
+
+<section id="auth" class="hidden">
+  <nav><button id="t-in" aria-current="true">Sign in</button><button id="t-up">Create account</button></nav>
+  <form id="af">
+    <div id="reg" class="hidden">
+      <label for="name">Name (person or organisation)</label><input id="name">
+      <label for="role">I am a</label>
+      <select id="role"><option value="donor">Donor (I have surplus food)</option><option value="ngo">NGO (we collect food)</option></select>
+      <label for="addr">Address</label><input id="addr">
+      <div class="grid"><div><label for="lat">Latitude</label><input id="lat" type="number" step="any" min="-90" max="90"></div>
+      <div><label for="lon">Longitude</label><input id="lon" type="number" step="any" min="-180" max="180"></div></div>
+      <button type="button" id="geo">Use my current location</button>
+      <p class="muted">NGO accounts must be approved by an admin before they can claim food.</p>
+    </div>
+    <label for="email">Email</label><input id="email" type="email" required autocomplete="email">
+    <label for="pw">Password (8+ characters)</label><input id="pw" type="password" required minlength="8" autocomplete="current-password">
+    <button class="p" id="ab">Sign in</button>
+  </form>
+</section>
+
+<section id="app" class="hidden"><div id="view"></div></section>
+</main>
+
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let token=localStorage.getItem('fb_token'),me=null,up=false,q={r:5,s:'distance'};
+
+function say(t,ok){$('#msg').innerHTML=t?`<div class="msg ${ok?'ok':''}">${esc(t)}</div>`:'';if(t)scrollTo({top:0,behavior:'smooth'});}
+async function api(path,o={}){
+  const h={};if(token)h.Authorization='Bearer '+token;
+  if(o.json){h['Content-Type']='application/json';o.body=JSON.stringify(o.json);}
+  const r=await fetch(path,{method:o.method||'GET',headers:h,body:o.body});
+  if(r.status===401&&token){out();throw new Error('Session expired. Sign in again.');}
+  const d=r.status===204?null:await r.json().catch(()=>null);
+  if(!r.ok){const x=d&&d.detail;throw new Error(typeof x==='string'?x:Array.isArray(x)?(x[0]&&x[0].msg)||'Please check the fields':'Request failed');}
+  return d;
+}
+function out(){token=null;me=null;localStorage.removeItem('fb_token');boot();}
+function soon(){return new Date(Date.now()+3*3600e3-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,16);}
+
+async function boot(){
+  say('');
+  if(!token){$('#auth').classList.remove('hidden');$('#app').classList.add('hidden');$('#who').innerHTML='';return;}
+  try{
+    me=await api('/auth/me');
+    $('#who').innerHTML=`${esc(me.name)} <span class="tag">${esc(me.role)}${me.role==='ngo'&&!me.verified?' (pending approval)':''}</span> <button id="out">Sign out</button>`;
+    $('#out').onclick=out;
+    $('#auth').classList.add('hidden');$('#app').classList.remove('hidden');
+    await render();
+  }catch(e){say(e.message);}
+}
+async function render(){
+  try{await ({donor,ngo,admin})[me.role]();}catch(e){say(e.message);}
+}
+
+function mode(u){up=u;$('#reg').classList.toggle('hidden',!u);
+  $('#t-in').setAttribute('aria-current',!u);$('#t-up').setAttribute('aria-current',u);$('#ab').textContent=u?'Create account':'Sign in';}
+$('#t-in').onclick=()=>mode(false);$('#t-up').onclick=()=>mode(true);
+$('#geo').onclick=()=>navigator.geolocation?navigator.geolocation.getCurrentPosition(
+  p=>{$('#lat').value=p.coords.latitude.toFixed(5);$('#lon').value=p.coords.longitude.toFixed(5);},
+  ()=>say('Could not get your location. Type the latitude and longitude instead.')):say('Location is not available in this browser.');
+
+$('#af').onsubmit=async e=>{
+  e.preventDefault();say('');
+  const email=$('#email').value.trim(),password=$('#pw').value;
+  try{
+    if(up){
+      if($('#lat').value===''||$('#lon').value==='')throw new Error('Enter your latitude and longitude, or use the location button.');
+      await api('/auth/register',{method:'POST',json:{name:$('#name').value.trim(),email,password,role:$('#role').value,
+        address:$('#addr').value.trim(),latitude:+$('#lat').value,longitude:+$('#lon').value}});
+    }
+    const r=await fetch('/auth/login',{method:'POST',body:new URLSearchParams({username:email,password})});
+    const d=await r.json();if(!r.ok)throw new Error(d.detail||'Sign in failed');
+    token=d.access_token;localStorage.setItem('fb_token',token);boot();
+  }catch(err){say(err.message);}
+};
+
+/* ---------- donor ---------- */
+async function donor(){
+  const rows=await api('/listings/mine');
+  $('#view').innerHTML=`<h2>Post surplus food</h2>
+  <form id="lf"><div class="grid"><div><label for="t">What food?</label><input id="t" required maxlength="100"></div>
+  <div><label for="s">Servings</label><input id="s" type="number" min="1" max="1000" value="10" required></div></div>
+  <label for="ds">Details (optional)</label><input id="ds" maxlength="500">
+  <label for="pb">Pick up by (India time, within the next 24 hours)</label><input id="pb" type="datetime-local" value="${soon()}" required>
+  <button class="p">Post listing</button></form>
+  <h2>Your listings</h2>`+(rows.length?rows.map(l=>`<div class="row"><div class="top"><b>${esc(l.title)}</b><span class="tag">${esc(l.status)}</span></div>
+  <div class="muted">${l.servings} servings &middot; pick up by ${esc(l.pickup_by_ist)}${l.claimed_by?' &middot; claimed by '+esc(l.claimed_by):''}</div>
+  <div class="acts">${l.status==='available'?`<button class="d" data-a="del" data-id="${l.id}">Delete</button>`:''}${l.status==='picked_up'?`<button class="p" data-a="confirm" data-id="${l.id}">Confirm pick-up</button>`:''}</div></div>`).join(''):'<p class="muted">No listings yet.</p>');
+}
+
+/* ---------- NGO ---------- */
+async function ngo(){
+  const [items,claims]=await Promise.all([api(`/ngo/nearby?radius_km=${q.r}&sort=${q.s}`),api('/ngo/claims')]);
+  $('#view').innerHTML=(me.verified?'':'<div class="msg">Your account is waiting for admin approval. You can look around, but you cannot claim food yet.</div>')+
+  `<h2>Food near you</h2>
+  <form id="nf" class="grid"><div><label for="r">Search radius (km)</label><input id="r" type="number" min="1" max="100" value="${q.r}"></div>
+  <div><label for="so">Order</label><select id="so"><option value="distance"${q.s==='distance'?' selected':''}>Closest first</option><option value="smart"${q.s==='smart'?' selected':''}>Smart (reachable in time, urgent first)</option></select></div>
+  <div><button class="p">Search</button></div></form>`+
+  (items.length?items.map(i=>`<div class="row"><div class="top"><b>${esc(i.title)}</b><span class="tag">${i.distance_km} km</span></div>
+  <div class="muted">${i.servings} servings from ${esc(i.donor)} &middot; ${esc(i.address)}<br>Pick up by ${esc(i.pickup_by_ist)} (${i.minutes_left} min left, about ${i.travel_minutes_estimate} min to travel)</div>
+  ${i.description?`<div>${esc(i.description)}</div>`:''}<div class="acts"><button class="p" data-a="claim" data-id="${i.id}">Claim</button></div></div>`).join(''):'<p class="muted">No available food in this area right now.</p>')+
+  `<h2>Your claims</h2>`+(claims.length?claims.map(c=>`<div class="row"><div class="top"><b>${esc(c.title)}</b><span class="tag">${esc(c.status)}</span></div>
+  <div class="muted">${c.servings} servings &middot; ${esc(c.address)} &middot; pick up by ${esc(c.pickup_by_ist)}</div>
+  <div class="acts">${c.status==='claimed'?`<button class="p" data-a="pick" data-id="${c.listing_id}">Mark as picked up</button>`:''}</div></div>`).join(''):'<p class="muted">You have not claimed anything yet.</p>');
+}
+
+/* ---------- admin ---------- */
+async function admin(){
+  const [pending,st]=await Promise.all([api('/admin/ngos?status=pending'),api('/admin/stats')]);
+  const byStatus=Object.entries(st.listings_by_status).map(([k,v])=>`<span class="stat"><b>${v.listings}</b>${esc(k)}</span>`).join('');
+  $('#view').innerHTML=`<h2>Totals</h2><span class="stat"><b>${st.servings_shared}</b>servings shared</span>${byStatus}
+  <h2>NGOs waiting for approval</h2>`+(pending.length?pending.map(n=>`<div class="row"><div class="top"><b>${esc(n.name)}</b><span class="muted">${esc(n.email)}</span></div>
+  <div class="muted">${esc(n.address)}</div><div class="acts"><button class="p" data-a="approve" data-id="${n.id}">Approve</button></div></div>`).join(''):'<p class="muted">No NGOs are waiting.</p>');
+}
+
+/* ---------- actions ---------- */
+const actions={
+  del:id=>api('/listings/'+id,{method:'DELETE'}).then(()=>'Listing deleted.'),
+  confirm:id=>api(`/listings/${id}/confirm`,{method:'POST'}).then(()=>'Pick-up confirmed. Thank you!'),
+  claim:id=>api('/ngo/claims/'+id,{method:'POST'}).then(()=>'Claimed. Please collect it before the pick-up time.'),
+  pick:id=>api(`/ngo/claims/${id}/picked-up`,{method:'POST'}).then(()=>'Marked as picked up. The donor will confirm.'),
+  approve:id=>api(`/admin/ngos/${id}/approve`,{method:'POST'}).then(()=>'NGO approved.')
+};
+$('#view').onclick=async e=>{
+  const b=e.target.closest('button[data-a]');if(!b)return;
+  if(b.dataset.a==='del'&&!confirm('Delete this listing?'))return;
+  b.disabled=true;
+  try{say(await actions[b.dataset.a](b.dataset.id),true);}catch(err){say(err.message);}
+  await render();
+};
+$('#view').onsubmit=async e=>{
+  e.preventDefault();
+  if(e.target.id==='lf'){
+    const btn=e.target.querySelector('button');btn.disabled=true;
+    try{await api('/listings',{method:'POST',json:{title:$('#t').value.trim(),description:$('#ds').value.trim(),
+      servings:+$('#s').value,pickup_by:$('#pb').value}});say('Listing posted.',true);}
+    catch(err){say(err.message);}
+    await render();
+  }else if(e.target.id==='nf'){q={r:+$('#r').value||5,s:$('#so').value};say('');await render();}
+};
+boot();
+</script>
+</body>
+</html>

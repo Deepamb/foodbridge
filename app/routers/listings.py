@@ -115,3 +115,14 @@ def delete_listing(listing_id: int, db: Session = Depends(get_db),
     db.delete(listing)
     db.commit()
     return Response(status_code=204)
+
+
+@router.post("/{listing_id}/confirm")
+def confirm_pickup(listing_id: int, db: Session = Depends(get_db),
+                   user: User = Depends(require_role("donor"))):
+    listing = get_own_listing(db, user, listing_id)
+    if listing.status != "picked_up":
+        raise HTTPException(409, "The NGO has not marked this listing as picked up yet")
+    listing.status = "confirmed"
+    db.commit()
+    return listing_json(listing, db)
