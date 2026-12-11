@@ -48,7 +48,3 @@ def me(user: User = Depends(get_current_user)):
     return user_json(user)
 
 
-@router.get("/donor-check")
-def donor_check(user: User = Depends(require_role("donor"))):
-    """Temporary endpoint to prove role checks work. We remove it in Stage 3."""
-    return {"message": f"Hello donor {user.name}"}
